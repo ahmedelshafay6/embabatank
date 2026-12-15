@@ -1047,6 +1047,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='p
 buildSprites();
 addEventListener('resize',resize);
 resize();showBest();route();
+initAudio();// prepare (still suspended) so recorded voices are decoded before the first tap
 let last=performance.now();
 function loop(now){
  const dt=Math.min(.05,(now-last)/1000);last=now;
