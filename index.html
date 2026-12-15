@@ -398,10 +398,11 @@ if('speechSynthesis' in window){loadVoices();speechSynthesis.onvoiceschanged=loa
 const KEY=new Map(Object.entries(Q).map(([k,v])=>[v,k])),VRAW={},VB={},VSRC={};
 for(const k in Q)VSRC[k]=Q[k].map((_,i)=>(window.VDATA&&window.VDATA[`${k}-${i+1}`])?`${k}-${i+1}`:'');
 let vSrc=null,vEnd=0;
+const VP={};
 for(const[k,arr]of Object.entries(Q))arr.forEach((_,i)=>{const id=`${k}-${i+1}`,d=window.VDATA&&window.VDATA[id];
  if(d){try{const s=atob(d),u=new Uint8Array(s.length);for(let j=0;j<s.length;j++)u[j]=s.charCodeAt(j);VRAW[id]=u.buffer;decodeVoice(id);return}catch(e){}}
+ if(window.VDATA)return;
  fetch(`voices/${id}.wav`).then(r=>r.ok?r.arrayBuffer():null).then(b=>{if(b){VRAW[id]=b;decodeVoice(id)}}).catch(()=>{})});
-const VP={};
 function decodeVoice(id){if(!AC||VB[id]||!VRAW[id])return VP[id];const raw=VRAW[id];VRAW[id]=null;VP[id]=AC.decodeAudioData(raw.slice(0)).then(b=>(VB[id]=b),()=>{VRAW[id]=raw;return null});return VP[id]}
 function voice(id,mine){
  if(!voiceOn||muted||!AC)return 0;const b=VB[id];if(!b)return 0;const now=AC.currentTime;
