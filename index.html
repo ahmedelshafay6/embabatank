@@ -1325,7 +1325,10 @@ $('#mpGo').addEventListener('click',()=>{if(net.conn&&net.conn.open)startMP()});
 $('#mpCopy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(e.currentTarget.dataset.link||'');mpStatus('اللينك اتنسخ، ابعته لصاحبك.')}catch(_){mpStatus('انسخ اللينك اللي فوق وابعته لصاحبك.')}});
 $('#mpCancel').addEventListener('click',()=>{mpReset();$('#mp').classList.add('hide');$('#menu').classList.remove('hide')});
 addEventListener('pointerdown',()=>{if(AC&&AC.state==='suspended')AC.resume()},{passive:true});
-{const rc=new URLSearchParams(location.search).get('room');if(rc){$('#mpCode').value=rc.toUpperCase().slice(0,4);openMP();warmGuest().catch(()=>{});mpStatus('صاحبك عزمك! دوس «ادخل».')}}
+{const rc=new URLSearchParams(location.search).get('room');
+ // the invite code is used once: drop it from the address so reloading or reopening the site starts at the main screen
+ if(rc)try{history.replaceState(null,'',location.pathname+(location.hash||'#play'))}catch(_){}
+ if(rc){$('#mpCode').value=rc.toUpperCase().slice(0,4);openMP();warmGuest().catch(()=>{});mpStatus('صاحبك عزمك! دوس «ادخل».')}}
 /* ---------- HUD & flow ---------- */
 let hudT=0;
 function hud(){
