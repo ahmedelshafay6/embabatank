@@ -599,7 +599,7 @@ function explosion(x,y,s,silent){
  for(let k=0;k<9;k++){const a=rnd()*TAU,v=10+rnd()*50*s;part({k:'m',x:x+(rnd()-.5)*10*s,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-25,life:1+rnd()*1.2,max:2.2,sz:(10+rnd()*10)*s})}
  for(let k=0;k<8;k++){const a=rnd()*TAU,v=120+rnd()*260;part({k:'d',x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-80,life:.7+rnd()*.6,max:1.3,rot:rnd()*6,hot:rnd()<.5,col:pick(['#2a2c30','#4a4e54','#3a3530'])})}
  sparks(x,y,'#ffd9a0',6);
- shake=Math.max(shake,9*s);if(s>=1)flashT=Math.max(flashT,.1*s);if(!silent)sfx.boom();
+ shake=Math.max(shake,Math.min(5,2.5*s));if(s>=1.4)flashT=Math.max(flashT,.05*s);if(!silent)sfx.boom();
 }
 function tgt(x){let b=null,bd=1e9;for(const t of tanks){if(t.hp<=0)continue;const d=Math.abs(t.x-x);if(d<bd){bd=d;b=t}}return b||P}
 function groundHit(x,dmg){
@@ -642,15 +642,15 @@ function muzzle(t){t=t||P;const px=t.x,py=GY-46;return{x:px+Math.cos(t.ta)*50,y:
 function fire(t){
  t=t||P;const n=t.shots,m=muzzle(t),sp=n>1?Math.min(.13,1.3/(n-1)):0;
  for(let k=0;k<n;k++){const a=t.ta+(k-(n-1)/2)*sp;pb.push({x:m.x,y:m.y,vx:Math.cos(a)*780,vy:Math.sin(a)*780,life:1.4})}
- if(net.role==='host')netEv(['B',X(m.x),Y(m.y),r3(t.ta),n,r3(sp)]);
+ if(net.role==='host'&&t===P)net.sendFast({ty:'e',ev:[['B',X(m.x),Y(m.y),r3(t.ta),n,r3(sp)]]});
  t.recoil=7;smoke(m.x,m.y,2,6);part({k:'f',x:m.x,y:m.y,vx:0,vy:0,life:.08,max:.08,sz:12});
- if(t===P)sfx.shoot();else{netEv(['f','shoot']);if(AC&&!muted)noise(.07,.12,2000,'bandpass')}
+ if(t===P)sfx.shoot();else if(AC&&!muted)noise(.07,.12,2000,'bandpass');
 }
 function hurt(d,t){
  t=t||P;
  if(t.wp.shield.on>0){sparks(t.x,GY-60,'#bfe8ff',8);return}
  if(t.inv>0||t.hp<=0)return;t.hp-=d;t.inv=.4;t.flash=.12;
- if(t===P){dmgFlash=.45;shake=Math.max(shake,8);sfx.hit()}else netEv(['h']);
+ if(t===P){dmgFlash=.35;shake=Math.max(shake,3.5);sfx.hit()}else netEv(['h']);
  if(t.hp<=0){t.hp=0;
   if(tanks.every(x=>x.hp<=0)){gameOver();return}
   explosion(t.x,GY-30,1.2);popText(t.x,GY-110,t===P?'دبابتك وقفت… هترجع المرحلة الجاية':'صاحبك وقع! كمّل لوحدك',t===P?'#ff9a8a':'#ffd45a');netEv(['t',t===P2?'دبابتك وقفت… هترجع المرحلة الجاية':'صاحبك وقع! كمّل لوحدك']);return}
@@ -670,7 +670,7 @@ function killEnemy(e){
 }
 function damage(e,d){e.hp-=d;e.flash=.08;sparks(e.x,e.y,'#ffe08a',5);if(e.hp<=0)killEnemy(e);else sfx.hit()}
 function koshary(){
- shake=14;for(const b of eb){explosion(b.x,b.y,.5,true);b.dead=true}eb=[];
+ shake=6;for(const b of eb){explosion(b.x,b.y,.5,true);b.dead=true}eb=[];
  for(const e of enemies)if(e.hp>0&&e.x>-20&&e.x<LW+20&&e.y>-20)damage(e,4);
  sfx.boom();part({k:'w',x:P.x,y:GY-40,vx:0,vy:0,life:.6,max:.6});netEv(['w',X(P.x)]);
 }
@@ -1167,7 +1167,7 @@ const ICE={config:{iceServers:[{urls:['stun:stun.cloudflare.com:3478','stun:stun
 function snap(){return{ty:'s',n:++net.outSeq,lw:r3(LW),gy:r3(GY),w:wave,th:theme,ph:phase,sc:score,left:enemies.length+phases.slice(phase).reduce((a,p)=>a+p.length,0),
  tk:tanks.map(t=>[X(t.x),r3(t.ta),t.hp,t.max,t.shots,t.inv>0?1:0,r3(t.recoil),r3(t.wp.missile.cd),r3(t.wp.missile.on),r3(t.wp.laser.cd),r3(t.wp.laser.on),r3(t.wp.shield.cd),r3(t.wp.shield.on)]),
  en:enemies.map(e=>[e.id,e.type,X(e.x),Y(e.y),e.d,e.hp,e.max,e.flash>0?1:0,e.q?e.q.t:0]),
- eb:eb.map(o=>[EBK[o.k],X(o.x),Y(o.y),o.k==='missile'?r3(o.a):X(o.vx),o.k==='missile'?X(o.v):Y(o.vy)]),
+ eb:eb.map(o=>[o.id||(o.id=++eid),EBK[o.k],X(o.x),Y(o.y),o.k==='missile'?r3(o.a):X(o.vx),o.k==='missile'?X(o.v):Y(o.vy)]),
  pm:pm.map(m=>[X(m.x),Y(m.y),r3(m.a)]),
  pk:pickups.map(k=>[X(k.x),Y(k.y),k.k,k.landed?1:0,r3(k.life)]),cr:craters.map(c=>[X(c.x),c.r])}}
 function hostFlush(){if(net.evq.length)net.send({ty:'e',ev:net.evq.splice(0)})}
@@ -1181,7 +1181,7 @@ function applySnap(d){
  const old=new Map(enemies.map(e=>[e.id,e]));enemies=d.en.map(a=>{let e=old.get(a[0]);if(!e)e={id:a[0],type:a[1],...ET[a[1]],x:a[2]*LW,y:a[3]*GY,flash:0,q:null,tx:a[2]*LW};
   e.d=a[4];e.hp=a[5];e.max=a[6];if(a[7])e.flash=.06;if(a[8]){if(!e.q||e.q.t!==a[8])e.q={t:a[8],life:2.4}}else e.q=null;return e});
  SB.push({t:performance.now(),en:new Map(d.en.map(a=>[a[0],[a[2]*LW,a[3]*GY]])),p2:d.tk[0]?[d.tk[0][0]*LW,d.tk[0][1]]:null});if(SB.length>30)SB.shift();
- eb=d.eb.map(a=>{const k=EBR[a[0]];return k==='missile'?{k,x:a[1]*LW,y:a[2]*GY,a:a[3],v:a[4]*LW}:{k,x:a[1]*LW,y:a[2]*GY,vx:a[3]*LW,vy:a[4]*GY}});
+ {const ob=new Map(eb.map(o=>[o.id,o]));eb=d.eb.map(a=>{const k=EBR[a[1]],tx=a[2]*LW,ty=a[3]*GY;let o=ob.get(a[0]);if(!o)o={id:a[0],k,x:tx,y:ty};else{const ex=tx-o.x,ey=ty-o.y;if(ex*ex+ey*ey>40*40){o.x=tx;o.y=ty}else{o.x+=ex*.35;o.y+=ey*.35}}if(k==='missile'){o.a=a[4];o.v=a[5]*LW}else{o.vx=a[4]*LW;o.vy=a[5]*GY}return o})}
  pm=d.pm.map(a=>({x:a[0]*LW,y:a[1]*GY,a:a[2]}));
  pickups=d.pk.map(a=>({x:a[0]*LW,y:a[1]*GY,k:a[2],landed:!!a[3],life:a[4]}));craters=d.cr.map(a=>({x:a[0]*LW,r:a[1]}));
 }
@@ -1195,7 +1195,7 @@ function guestEvent(v){
  else if(v[0]==='f'){if(sfx[v[1]])sfx[v[1]]()}
  else if(v[0]==='w')part({k:'w',x,y:GY-40,vx:0,vy:0,life:.6,max:.6});
  else if(v[0]==='me'){if(Q[v[1]])say(P,Q[v[1]],true)}
- else if(v[0]==='h'){dmgFlash=.45;shake=Math.max(shake,8);sfx.hit()}
+ else if(v[0]==='h'){dmgFlash=.35;shake=Math.max(shake,3.5);sfx.hit()}
  else if(v[0]==='t')popText(P.x,GY-110,v[1],'#ffd45a');
  else if(v[0]==='o'){state='over';$('#overQ').textContent='الدبابتين وقفوا! مستني صاحبك يبدأ تاني.';$('#overS').textContent=(+v[1]).toLocaleString('ar-EG');$('#overB').textContent='وصلتوا للمرحلة '+wave.toLocaleString('ar-EG');
   setTimeout(()=>{if(state==='over'){$('#over').classList.remove('hide');$('#again').classList.add('hide');for(const id of ['#hud','#wpn'])$(id).classList.add('hide')}},1400)}
@@ -1204,6 +1204,7 @@ function lerpA(a,b,t){return a+angDiff(a,b)*t}
 function guestUpdate(dt){
  time+=dt;
  let lc={fire:false};if(P.hp>0)lc=localControl(dt);else drag.id=null;
+ P.cd-=dt;if(lc.fire&&P.hp>0&&P.cd<=0){P.cd=.17;const n=P.shots,m=muzzle(P),sp=n>1?Math.min(.13,1.3/(n-1)):0;for(let k=0;k<n;k++){const a=P.ta+(k-(n-1)/2)*sp;pb.push({x:m.x,y:m.y,vx:Math.cos(a)*780,vy:Math.sin(a)*780,life:1.4})}P.recoil=7;part({k:'f',x:m.x,y:m.y,vx:0,vy:0,life:.08,max:.08,sz:12});sfx.shoot()}
  net.sendT-=dt;if(net.sendT<=0){net.sendT=.05;net.sendFast({ty:'i',n:++net.outSeq,x:X(P.x),a:r3(P.ta),f:lc.fire?1:0})}
  // draw others ~110 ms in the past, blending the two snapshots around that moment
  const rt=performance.now()-110;let s0=SB[0],s1=SB[SB.length-1];
