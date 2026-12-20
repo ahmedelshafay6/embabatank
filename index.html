@@ -531,7 +531,7 @@ const ET={
 };
 let phases=[],phase=0,phaseWait=0;
 let P2=null,tanks=[],eid=0;
-const net={role:null,peer:null,conn:null,code:'',remote:{x:null,a:-Math.PI/2,f:0},evq:[],sendT:0,send(o){try{if(net.conn&&net.conn.open)net.conn.send(o)}catch(e){}}};
+const net={role:null,peer:null,conn:null,fast:null,code:'',remote:{x:null,a:-Math.PI/2,f:0},evq:[],sendT:0,inSeq:0,outSeq:0,hw:0,hg:0,send(o){try{if(net.conn&&net.conn.open)net.conn.send(o)}catch(e){}},sendFast(o){try{const c=net.fast&&net.fast.open?net.fast:net.conn;if(c&&c.open)c.send(o)}catch(e){}}};
 function netEv(e){if(net.role==='host'&&net.conn)net.evq.push(e)}
 function netQuip(t,k){if(net.role==='host'&&t===P2)netEv(['me',k])}
 let state='menu',P=null,enemies=[],pb=[],pm=[],flashT=0,eb=[],parts=[],pickups=[],craters=[],spawnQ=[],clouds=[],birds=[];
@@ -642,6 +642,7 @@ function muzzle(t){t=t||P;const px=t.x,py=GY-46;return{x:px+Math.cos(t.ta)*50,y:
 function fire(t){
  t=t||P;const n=t.shots,m=muzzle(t),sp=n>1?Math.min(.13,1.3/(n-1)):0;
  for(let k=0;k<n;k++){const a=t.ta+(k-(n-1)/2)*sp;pb.push({x:m.x,y:m.y,vx:Math.cos(a)*780,vy:Math.sin(a)*780,life:1.4})}
+ if(net.role==='host')netEv(['B',X(m.x),Y(m.y),r3(t.ta),n,r3(sp)]);
  t.recoil=7;smoke(m.x,m.y,2,6);part({k:'f',x:m.x,y:m.y,vx:0,vy:0,life:.08,max:.08,sz:12});
  if(t===P)sfx.shoot();else{netEv(['f','shoot']);if(AC&&!muted)noise(.07,.12,2000,'bandpass')}
 }
@@ -678,7 +679,7 @@ function gameOver(){
  if(score>best){best=score;try{localStorage.setItem('tank-hara-best2',best)}catch(e){}}
  $('#overQ').textContent=P.q?P.q.t:Q.over[0];$('#overS').textContent=score.toLocaleString('ar-EG');
  $('#overB').textContent=`أعلى سكور: ${best.toLocaleString('ar-EG')} · وصلت للمرحلة ${wave.toLocaleString('ar-EG')}`;
- netEv(['o',score]);if(net.role==='host')net.send(snap());
+ netEv(['o',score]);if(net.role==='host')hostFlush();
  setTimeout(()=>{if(state==='over'){$('#over').classList.remove('hide');$('#hud').classList.add('hide');$('#pad').classList.add('hide');$('#wpn').classList.add('hide')}},1400);
 }
 
@@ -1161,27 +1162,33 @@ addEventListener('hashchange',route);
 /* ---------- العب مع صاحبك (two devices, peer to peer) ---------- */
 const r3=v=>Math.round(v*1000)/1000,X=x=>r3(x/LW),Y=y=>r3(y/GY);
 const EBK={bomb:'o',missile:'m',bullet:'u'},EBR={o:'bomb',m:'missile',u:'bullet'};
-function snap(){return{ty:'s',w:wave,th:theme,ph:phase,sc:score,left:enemies.length+phases.slice(phase).reduce((a,p)=>a+p.length,0),
+const ICE={config:{iceServers:[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}]}};
+// positions/state: small, sent 20×/s on the fast (unordered) channel; bullets are rebuilt by the guest from fire events
+function snap(){return{ty:'s',n:++net.outSeq,lw:r3(LW),gy:r3(GY),w:wave,th:theme,ph:phase,sc:score,left:enemies.length+phases.slice(phase).reduce((a,p)=>a+p.length,0),
  tk:tanks.map(t=>[X(t.x),r3(t.ta),t.hp,t.max,t.shots,t.inv>0?1:0,r3(t.recoil),r3(t.wp.missile.cd),r3(t.wp.missile.on),r3(t.wp.laser.cd),r3(t.wp.laser.on),r3(t.wp.shield.cd),r3(t.wp.shield.on)]),
  en:enemies.map(e=>[e.id,e.type,X(e.x),Y(e.y),e.d,e.hp,e.max,e.flash>0?1:0,e.q?e.q.t:0]),
  eb:eb.map(o=>[EBK[o.k],X(o.x),Y(o.y),o.k==='missile'?r3(o.a):X(o.vx),o.k==='missile'?X(o.v):Y(o.vy)]),
- pb:pb.map(b=>[X(b.x),Y(b.y),X(b.vx),Y(b.vy)]),pm:pm.map(m=>[X(m.x),Y(m.y),r3(m.a)]),
- pk:pickups.map(k=>[X(k.x),Y(k.y),k.k,k.landed?1:0,r3(k.life)]),cr:craters.map(c=>[X(c.x),c.r]),ev:net.evq.splice(0)}}
-let guestLeft=0;
+ pm:pm.map(m=>[X(m.x),Y(m.y),r3(m.a)]),
+ pk:pickups.map(k=>[X(k.x),Y(k.y),k.k,k.landed?1:0,r3(k.life)]),cr:craters.map(c=>[X(c.x),c.r])}}
+function hostFlush(){if(net.evq.length)net.send({ty:'e',ev:net.evq.splice(0)})}
+function hostTick(dt){net.sendT-=dt;if(net.sendT<=0){net.sendT=.05;net.sendFast(snap());hostFlush()}}
+let guestLeft=0;const SB=[];
 function applySnap(d){
+ if(d.n<=net.inSeq)return;net.inSeq=d.n;net.hw=d.lw;net.hg=d.gy;
  if(d.th!==theme){theme=d.th;buildBg()}wave=d.w;phase=d.ph;score=d.sc;guestLeft=d.left;
- d.tk.forEach((a,i)=>{const t=i===1?P:P2;if(!t)return;if(i!==1){t.tx=a[0]*LW;t.ta=a[1];t.recoil=a[6]}t.hp=a[2];t.max=a[3];t.shots=a[4];t.inv=a[5]?.1:0;
+ d.tk.forEach((a,i)=>{const t=i===1?P:P2;if(!t)return;if(i!==1)t.recoil=a[6];t.hp=a[2];t.max=a[3];t.shots=a[4];t.inv=a[5]?.1:0;
   t.wp.missile.cd=a[7];t.wp.missile.on=a[8];t.wp.laser.cd=a[9];t.wp.laser.on=a[10];t.wp.shield.cd=a[11];t.wp.shield.on=a[12]});
  const old=new Map(enemies.map(e=>[e.id,e]));enemies=d.en.map(a=>{let e=old.get(a[0]);if(!e)e={id:a[0],type:a[1],...ET[a[1]],x:a[2]*LW,y:a[3]*GY,flash:0,q:null,tx:a[2]*LW};
-  e.nx=a[2]*LW;e.ny=a[3]*GY;e.d=a[4];e.hp=a[5];e.max=a[6];if(a[7])e.flash=.06;if(a[8]){if(!e.q||e.q.t!==a[8])e.q={t:a[8],life:2.4}}else e.q=null;return e});
+  e.d=a[4];e.hp=a[5];e.max=a[6];if(a[7])e.flash=.06;if(a[8]){if(!e.q||e.q.t!==a[8])e.q={t:a[8],life:2.4}}else e.q=null;return e});
+ SB.push({t:performance.now(),en:new Map(d.en.map(a=>[a[0],[a[2]*LW,a[3]*GY]])),p2:d.tk[0]?[d.tk[0][0]*LW,d.tk[0][1]]:null});if(SB.length>30)SB.shift();
  eb=d.eb.map(a=>{const k=EBR[a[0]];return k==='missile'?{k,x:a[1]*LW,y:a[2]*GY,a:a[3],v:a[4]*LW}:{k,x:a[1]*LW,y:a[2]*GY,vx:a[3]*LW,vy:a[4]*GY}});
- pb=d.pb.map(a=>({x:a[0]*LW,y:a[1]*GY,vx:a[2]*LW,vy:a[3]*GY,life:1}));pm=d.pm.map(a=>({x:a[0]*LW,y:a[1]*GY,a:a[2]}));
+ pm=d.pm.map(a=>({x:a[0]*LW,y:a[1]*GY,a:a[2]}));
  pickups=d.pk.map(a=>({x:a[0]*LW,y:a[1]*GY,k:a[2],landed:!!a[3],life:a[4]}));craters=d.cr.map(a=>({x:a[0]*LW,r:a[1]}));
- for(const ev of d.ev)guestEvent(ev);
 }
 function guestEvent(v){
  const x=v[1]*LW;
- if(v[0]==='x')explosion(x,v[2]*GY,v[3],!!v[4]);
+ if(v[0]==='B'){const y=v[2]*GY,n=v[4],sp=v[5],kx=LW/(net.hw||LW),ky=GY/(net.hg||GY);for(let k=0;k<n;k++){const a=v[3]+(k-(n-1)/2)*sp;pb.push({x,y,vx:Math.cos(a)*780*kx,vy:Math.sin(a)*780*ky,life:1.4})}part({k:'f',x,y,vx:0,vy:0,life:.08,max:.08,sz:12})}
+ else if(v[0]==='x')explosion(x,v[2]*GY,v[3],!!v[4]);
  else if(v[0]==='u'){for(let k=0;k<6;k++)part({k:'u',x:x+(rnd()-.5)*30,y:GY-4,vx:(rnd()-.5)*90,vy:-20-rnd()*50,life:1.4,max:1.4,sz:14+rnd()*10})}
  else if(v[0]==='p')popText(x,v[2]*GY,v[3],v[4]||undefined);
  else if(v[0]==='b')banner(v[1]);
@@ -1193,69 +1200,94 @@ function guestEvent(v){
  else if(v[0]==='o'){state='over';$('#overQ').textContent='الدبابتين وقفوا! مستني صاحبك يبدأ تاني.';$('#overS').textContent=(+v[1]).toLocaleString('ar-EG');$('#overB').textContent='وصلتوا للمرحلة '+wave.toLocaleString('ar-EG');
   setTimeout(()=>{if(state==='over'){$('#over').classList.remove('hide');$('#again').classList.add('hide');for(const id of ['#hud','#wpn'])$(id).classList.add('hide')}},1400)}
 }
+function lerpA(a,b,t){return a+angDiff(a,b)*t}
 function guestUpdate(dt){
  time+=dt;
  let lc={fire:false};if(P.hp>0)lc=localControl(dt);else drag.id=null;
- net.sendT-=dt;if(net.sendT<=0){net.sendT=.05;net.send({ty:'i',x:X(P.x),a:r3(P.ta),f:lc.fire?1:0})}
- const k=Math.min(1,dt*12);
- if(P2&&P2.tx!=null){P2.tr+=(P2.tx-P2.x)*k;P2.x+=(P2.tx-P2.x)*k}
- for(const e of enemies){e.x+=(e.nx-e.x)*k;e.y+=(e.ny-e.y)*k;e.tx=e.nx;e.flash-=dt;if(e.q){e.q.life-=dt;if(e.q.life<=0)e.q=null}}
- for(const b of pb){b.x+=b.vx*dt;b.y+=b.vy*dt}
+ net.sendT-=dt;if(net.sendT<=0){net.sendT=.05;net.sendFast({ty:'i',n:++net.outSeq,x:X(P.x),a:r3(P.ta),f:lc.fire?1:0})}
+ // draw others ~110 ms in the past, blending the two snapshots around that moment
+ const rt=performance.now()-110;let s0=SB[0],s1=SB[SB.length-1];
+ for(let i=SB.length-1;i>0;i--)if(SB[i-1].t<=rt){s0=SB[i-1];s1=SB[i];break}
+ const al=s0&&s1&&s1.t>s0.t?clamp((rt-s0.t)/(s1.t-s0.t),0,1):1;
+ if(s1){
+  if(P2&&s1.p2){const a=s0.p2||s1.p2,nx=a[0]+(s1.p2[0]-a[0])*al;P2.tr+=nx-P2.x;P2.x=nx;P2.ta=lerpA(a[1],s1.p2[1],al)}
+  for(const e of enemies){const b=s1.en.get(e.id)||(SB.length&&SB[SB.length-1].en.get(e.id));if(!b)continue;const a=s0.en.get(e.id)||b;const nx=a[0]+(b[0]-a[0])*al,ny=a[1]+(b[1]-a[1])*al;e.tx=nx+(nx-e.x)*8;e.x=nx;e.y=ny}
+ }
+ for(const e of enemies){e.flash-=dt;if(e.q){e.q.life-=dt;if(e.q.life<=0)e.q=null}}
+ for(const b of pb){b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;if(b.y<-30||b.x<-30||b.x>LW+30)b.life=0;else for(const e of enemies){const dx=(b.x-e.x)/e.rx,dy=(b.y-e.y)/e.ry;if(dx*dx+dy*dy<1){b.life=0;sparks(b.x,b.y,'#ffe08a',3);break}}}
+ pb=pb.filter(b=>b.life>0);
  for(const o of eb){if(o.k==='missile'){o.x+=Math.cos(o.a)*o.v*dt;o.y+=Math.sin(o.a)*o.v*dt}else{o.x+=o.vx*dt;o.y+=o.vy*dt}}
  for(const m of pm){m.x+=Math.cos(m.a)*420*dt;m.y+=Math.sin(m.a)*420*dt}
  for(const t of tanks){t.recoil*=.8;if(t.q){t.q.life-=dt;if(t.q.life<=0)t.q=null}}
  common(dt);
 }
-function hostTick(dt){net.sendT-=dt;if(net.sendT<=0){net.sendT=.05;net.send(snap())}}
-function mpStatus(t){$('#mpStatus').textContent=t}
-function loadPeer(){return new Promise((res,rej)=>{if(window.Peer)return res();if(!window.RTCPeerConnection)return rej(new Error('rtc'));const sc=document.createElement('script');sc.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';sc.onload=()=>window.Peer?res():rej(new Error('load'));sc.onerror=()=>rej(new Error('load'));document.head.appendChild(sc)})}
-function mpReset(){try{if(net.conn)net.conn.close()}catch(e){}try{if(net.peer)net.peer.destroy()}catch(e){}net.role=null;net.peer=null;net.conn=null;net.evq=[];$('#mpGo').classList.add('hide');$('#mpRoom').classList.add('hide');$('#mpChoose').classList.remove('hide');$('#again').classList.remove('hide')}
+let mpTimer=null,mpT0=0;
+function mpStatus(t,count){$('#mpStatus').textContent=t;clearInterval(mpTimer);if(count){mpT0=performance.now();mpTimer=setInterval(()=>{$('#mpStatus').textContent=t+' '+Math.round((performance.now()-mpT0)/1000).toLocaleString('ar-EG')+' ث'},500)}}
+let peerLoad=null;
+function loadPeer(){if(peerLoad)return peerLoad;peerLoad=new Promise((res,rej)=>{if(window.Peer)return res();if(!window.RTCPeerConnection)return rej(new Error('rtc'));const sc=document.createElement('script');sc.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';sc.onload=()=>window.Peer?res():rej(new Error('load'));sc.onerror=()=>rej(new Error('load'));document.head.appendChild(sc)});peerLoad.catch(()=>{peerLoad=null});return peerLoad}
+const loadMsg=e=>e.message==='rtc'?'المتصفح ده مش بيسمح باللعب مع صاحب. افتح اللعبة من الموقع على المتصفح العادي.':'مقدرتش أحمّل أداة الاتصال. اتأكد إن النت شغال.';
+// a guest peer is registered in advance (when the window opens) so joining only has to connect
+let guestPeer=null,guestReady=null;
+function warmGuest(){if(guestReady)return guestReady;guestReady=loadPeer().then(()=>new Promise((res,rej)=>{const p=new Peer(ICE);guestPeer=p;let ok=false;p.on('open',()=>{ok=true;res(p)});p.on('error',e=>{if(!ok)rej(e)});setTimeout(()=>{if(!ok)rej(new Error('slow'))},12000)}));guestReady.catch(()=>{guestReady=null;try{guestPeer&&guestPeer.destroy()}catch(_){}guestPeer=null});return guestReady}
+function mpReset(){clearInterval(mpTimer);for(const c of [net.conn,net.fast])try{c&&c.close()}catch(e){}try{if(net.peer)net.peer.destroy()}catch(e){}if(guestPeer&&guestPeer!==net.peer)try{guestPeer.destroy()}catch(e){}guestPeer=null;guestReady=null;
+ net.role=null;net.peer=null;net.conn=null;net.fast=null;net.evq=[];net.inSeq=0;net.outSeq=0;SB.length=0;$('#mpGo').classList.add('hide');$('#mpRoom').classList.add('hide');$('#mpChoose').classList.remove('hide');$('#again').classList.remove('hide')}
 const CODEC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-function onConn(c){
- net.conn=c;
- c.on('open',()=>{if(net.role==='host'){mpStatus('صاحبك دخل! دوس «يلا نبدأ» لما تبقوا جاهزين.');$('#mpGo').classList.remove('hide')}else mpStatus('دخلت الأوضة! مستني صاحبك يبدأ اللعب…')});
- c.on('data',d=>{if(!d||!d.ty)return;
-  if(net.role==='host'){if(d.ty==='i')net.remote={x:d.x,a:d.a,f:d.f};else if(d.ty==='w'&&P2)useWeapon(d.k,P2)}
-  else{if(d.ty==='start')guestStart();else if(d.ty==='s'&&state!=='menu')applySnap(d)}});
- c.on('close',()=>{const was=net.role;net.conn=null;
-  if(was==='host'){if(state==='play'&&P2){tanks=tanks.filter(t=>t!==P2);P2=null;popText(P.x,GY-120,'صاحبك خرج… كمّل لوحدك','#ffd45a')}mpStatus('صاحبك خرج من الأوضة.');$('#mpGo').classList.add('hide')}
-  else{mpReset();toMenu();$('#mp').classList.remove('hide');$('#menu').classList.add('hide');mpStatus('الاتصال بصاحبك اتقطع.')}});
+function onData(d){if(!d||!d.ty)return;
+ if(net.role==='host'){if(d.ty==='i'){if(d.n>net.inSeq){net.inSeq=d.n;net.remote={x:d.x,a:d.a,f:d.f}}}else if(d.ty==='w'&&P2)useWeapon(d.k,P2)}
+ else{if(d.ty==='start'){net.inSeq=0;SB.length=0;guestStart()}else if(state==='menu')return;else if(d.ty==='s')applySnap(d);else if(d.ty==='e')for(const v of d.ev)guestEvent(v)}}
+function onClose(){const was=net.role;if(!net.conn&&!net.fast)return;net.conn=null;net.fast=null;
+ if(was==='host'){if(state==='play'&&P2){tanks=tanks.filter(t=>t!==P2);P2=null;popText(P.x,GY-120,'صاحبك خرج… كمّل لوحدك','#ffd45a')}mpStatus('صاحبك خرج من الأوضة.');$('#mpGo').classList.add('hide')}
+ else{mpReset();toMenu();$('#mp').classList.remove('hide');$('#menu').classList.add('hide');mpStatus('الاتصال بصاحبك اتقطع.')}}
+function hookConn(c,fast){
+ c.on('data',onData);c.on('close',onClose);c.on('error',()=>{});
+ c.on('open',()=>{if(fast)net.fast=c;else net.conn=c;
+  if(net.conn&&net.conn.open){if(net.role==='host'){mpStatus('صاحبك دخل! دوس «يلا نبدأ» لما تبقوا جاهزين.');$('#mpGo').classList.remove('hide')}else mpStatus('دخلت الأوضة! مستني صاحبك يبدأ اللعب…')}});
 }
 async function mpHost(){
- initAudio();mpStatus('بجهّز الأوضة…');
- try{await loadPeer()}catch(e){mpStatus(e.message==='rtc'?'المتصفح ده مش بيسمح باللعب مع صاحب. افتح اللعبة من الموقع على المتصفح العادي.':'مقدرتش أحمّل أداة الاتصال. اتأكد إن النت شغال.');return}
+ initAudio();mpStatus('بجهّز الأوضة…',true);
+ try{await loadPeer()}catch(e){mpStatus(loadMsg(e));return}
  const go=()=>{net.code=Array.from({length:4},()=>CODEC[Math.floor(rnd()*CODEC.length)]).join('');
-  const p=new Peer('tankhara-'+net.code);net.peer=p;net.role='host';
+  const p=new Peer('tankhara-'+net.code,ICE);net.peer=p;net.role='host';
   p.on('open',()=>{$('#mpChoose').classList.add('hide');$('#mpRoom').classList.remove('hide');$('#mpShow').textContent=net.code;
    const link=location.origin+location.pathname+'?room='+net.code+'#play';$('#mpLink').textContent=link;$('#mpCopy').dataset.link=link;mpStatus('مستني صاحبك يدخل…')});
-  p.on('connection',c=>{if(net.conn&&net.conn.open){c.close();return}onConn(c)});
+  p.on('connection',c=>{const fast=c.label==='fast';if((fast?net.fast:net.conn)&&(fast?net.fast:net.conn).open){c.close();return}hookConn(c,fast)});
+  p.on('disconnected',()=>{try{p.reconnect()}catch(_){}});
   p.on('error',e=>{if(e.type==='unavailable-id'){try{p.destroy()}catch(_){}go()}else mpStatus('حصلت مشكلة في الاتصال ('+e.type+'). جرّب تاني.')});};
  go();
 }
 async function mpJoin(){
  const code=($('#mpCode').value||'').trim().toUpperCase();if(code.length<4){mpStatus('اكتب الكود اللي صاحبك بعته (4 حروف).');return}
- initAudio();mpStatus('بدوّر على الأوضة…');
- try{await loadPeer()}catch(e){mpStatus(e.message==='rtc'?'المتصفح ده مش بيسمح باللعب مع صاحب. افتح اللعبة من الموقع على المتصفح العادي.':'مقدرتش أحمّل أداة الاتصال. اتأكد إن النت شغال.');return}
- const p=new Peer();net.peer=p;net.role='guest';
- p.on('open',()=>{const c=p.connect('tankhara-'+code,{serialization:'json'});onConn(c)});
- p.on('error',e=>{mpStatus(e.type==='peer-unavailable'?'ملقتش أوضة بالكود ده. اتأكد منه، أو اطلب من صاحبك يعمل أوضة جديدة.':'حصلت مشكلة في الاتصال ('+e.type+'). جرّب تاني.');net.role=null});
+ initAudio();net.role='guest';mpStatus('بدوّر على الأوضة…',true);
+ let p;try{p=await warmGuest()}catch(e){net.role=null;mpStatus(e.message==='rtc'||e.message==='load'?loadMsg(e):'السيرفر اللي بيوصّل الأجهزة بطيء دلوقتي. جرّب تاني بعد شوية.');return}
+ net.peer=p;
+ p.on('error',e=>{if(e.type==='peer-unavailable'){mpReset();mpStatus('ملقتش أوضة بالكود ده. اتأكد منه، أو اطلب من صاحبك يعمل أوضة جديدة.')}});
+ let tries=0;
+ const connect=()=>{tries++;
+  const c1=p.connect('tankhara-'+code,{serialization:'json',reliable:true,label:'ctl'}),c2=p.connect('tankhara-'+code,{serialization:'json',reliable:false,label:'fast'});
+  hookConn(c1,false);hookConn(c2,true);
+  setTimeout(()=>{if(net.role!=='guest'||(net.conn&&net.conn.open))return;try{c1.close();c2.close()}catch(_){}
+   if(tries<2){mpStatus('بحاول تاني…',true);connect()}else{mpReset();mpStatus('موبايلك مش قادر يوصل لموبايل صاحبك. جرّبوا تبقوا على نفس الواي فاي، أو جرّب تاني بعد شوية.')}},9000)};
+ connect();
 }
 function showPlay(){musicOn=$('#optMusic').checked;voiceOn=$('#optVoice').checked;for(const id of ['#menu','#over','#paused','#mp'])$(id).classList.add('hide');$('#hud').classList.remove('hide');$('#wpn').classList.remove('hide');$('#pad').classList.add('hide');$('#pause').classList.toggle('hide',!!net.role);drag.id=null;aim.id=null;aim.down=false}
-function startMP(){initAudio();showPlay();time=0;state='play';reset(true);net.send({ty:'start'});hud()}
+function startMP(){initAudio();showPlay();time=0;state='play';reset(true);net.inSeq=0;net.send({ty:'start'});hud()}
 function guestStart(){
  showPlay();time=0;state='play';
  for(const k in WP){WP[k].cd=0;WP[k].on=0}
- P2=makeTank(LW*.38,0,freshWP());P=makeTank(LW*.62,1,WP);tanks=[P2,P];P2.tx=P2.x;
+ P2=makeTank(LW*.38,0,freshWP());P=makeTank(LW*.62,1,WP);tanks=[P2,P];
  enemies=[];pb=[];eb=[];parts=[];pickups=[];craters=[];pm=[];score=0;wave=1;phase=0;say(P,Q.start,true);hud();
 }
-$('#mpOpen').addEventListener('click',()=>{$('#menu').classList.add('hide');$('#mp').classList.remove('hide');mpStatus('')});
+function openMP(){$('#menu').classList.add('hide');$('#mp').classList.remove('hide');mpStatus('');loadPeer().catch(()=>{})}
+$('#mpOpen').addEventListener('click',openMP);
 $('#mpHost').addEventListener('click',mpHost);
 $('#mpJoin').addEventListener('click',mpJoin);
 $('#mpCode').addEventListener('keydown',e=>{if(e.key==='Enter')mpJoin()});
+$('#mpCode').addEventListener('input',e=>{if(e.target.value.trim().length>=4)warmGuest().catch(()=>{})});
 $('#mpGo').addEventListener('click',()=>{if(net.conn&&net.conn.open)startMP()});
 $('#mpCopy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(e.currentTarget.dataset.link||'');mpStatus('اللينك اتنسخ، ابعته لصاحبك.')}catch(_){mpStatus('انسخ اللينك اللي فوق وابعته لصاحبك.')}});
 $('#mpCancel').addEventListener('click',()=>{mpReset();$('#mp').classList.add('hide');$('#menu').classList.remove('hide')});
-{const rc=new URLSearchParams(location.search).get('room');if(rc){$('#mpCode').value=rc.toUpperCase().slice(0,4);$('#menu').classList.add('hide');$('#mp').classList.remove('hide');mpStatus('صاحبك عزمك! دوس «ادخل».')}}
+addEventListener('pointerdown',()=>{if(AC&&AC.state==='suspended')AC.resume()},{passive:true});
+{const rc=new URLSearchParams(location.search).get('room');if(rc){$('#mpCode').value=rc.toUpperCase().slice(0,4);openMP();warmGuest().catch(()=>{});mpStatus('صاحبك عزمك! دوس «ادخل».')}}
 /* ---------- HUD & flow ---------- */
 let hudT=0;
 function hud(){
